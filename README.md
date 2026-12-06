@@ -36,6 +36,7 @@
 
 - 名称：`X/Twitter 原图下载`
 - 版本：`2.1`
+- 作者：`Surfish`
 - 匹配站点：`https://x.com/*`、`https://twitter.com/*`
 - 权限：`GM_xmlhttpRequest`，仅可连接 `pbs.twimg.com`
 
