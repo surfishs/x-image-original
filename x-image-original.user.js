@@ -119,7 +119,7 @@
     /** 构造候选直链：只替换 name，保留 format 等其余参数（改错会让 CDN 先缩图或直接 404） */
     function buildCandidates(src) {
         // 头像/卡片图这类路径改 name 只会 404，直接用原地址
-        if (CFG.NO_ORIG_PATHS.some(p => src.includes(p))) return [src];
+        if (CFG.NO_ORIG_PATHS.some(p => src.includes(p))) return [{ url: src, tag: '原图' }];
 
         const out = [];
         for (const size of CFG.SIZE_CANDIDATES) {
@@ -132,12 +132,22 @@
                 if (!hasExt && !u.searchParams.has('format')) {
                     u.searchParams.set('format', 'jpg');
                 }
-                out.push(u.toString());
+                const tag = size === 'orig' ? '原图' : size === '4096x4096' ? '4096 档' : `${size} 档`;
+                out.push({ url: u.toString(), tag });
             } catch (e) { /* ignore */ }
         }
         // 兜底：原样
-        out.push(src);
-        return [...new Set(out)];
+        out.push({ url: src, tag: '页面原地址' });
+
+        // 去重：同一地址只保留首次出现的那档
+        const seen = new Set();
+        const uniq = [];
+        for (const c of out) {
+            if (seen.has(c.url)) continue;
+            seen.add(c.url);
+            uniq.push(c);
+        }
+        return uniq;
     }
 
     // ============ 网络 ============
@@ -183,7 +193,7 @@
 
     /** 按候选顺序探测，返回第一个可用档的字节数 */
     async function probeBestSize(src) {
-        for (const url of buildCandidates(src)) {
+        for (const { url } of buildCandidates(src)) {
             const n = await headSize(url);
             if (n > 0) return n;
         }
@@ -196,8 +206,9 @@
         const errors = [];
 
         for (let i = 0; i < candidates.length; i++) {
-            const url = candidates[i];
-            onProgress && onProgress(`正在获取 (${i + 1}/${candidates.length})…`);
+            const { url, tag } = candidates[i];
+            if (i === 0) onProgress && onProgress('正在获取原图…');
+            else onProgress && onProgress(`原图不可用，改试${tag}…`);
             try {
                 const blob = await gmGet(url);
                 if (!blob || blob.size < 512) throw new Error(`太小 ${blob && blob.size}`);
@@ -343,7 +354,7 @@
 
         // 复制直链
         if (act === 'copy') {
-            const url = buildCandidates(src)[0];
+            const url = buildCandidates(src)[0].url;
             try {
                 await navigator.clipboard.writeText(url);
                 showToast('已复制原图直链');
