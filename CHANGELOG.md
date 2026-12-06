@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
+
+## [Unreleased]
+
+### Changed
+- Replace the menu hint's internal `name=orig` wording with `预览 <W>×<H> · 保存原图` and append the original file size reported by a `HEAD` probe.
+- Skip the `name=orig` hint for avatar and card images, which are served without an `orig` variant.
+
+## [2.0] - 2026-12-06
+
+### Added
+- Right-click menu on X images that saves the original bytes from `pbs.twimg.com` (`name=orig`, up to 4096px-class).
+- "Download original as PNG" action that converts the original locally without scaling or resampling.
+- "Copy original direct link" action that writes the `name=orig` URL to the clipboard.
+- Multi-tier size fallback: `orig` → `4096x4096` → `large` → the page URL.
+
+### Changed
+- Saved filenames now include the image ID and real dimensions (`<id>_<W>x<H>.<ext>`).
+- Holding `Shift` while right-clicking keeps the browser's native context menu.
+- Download and conversion show progress toasts and explain failures.
+
+### Fixed
+- Stop forcing `format=png` and dropping `name`, which capped saved images at 1200px wide.
+
+[Unreleased]: https://github.com/surfishs/x-image-original/compare/v2.0...HEAD
+[2.0]: https://github.com/surfishs/x-image-original/commits/v2.0
