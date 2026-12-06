@@ -189,6 +189,38 @@
         });
     }
 
+    // 只取响应头的字节数，不下载图片本身
+    const sizeCache = new Map();
+    function headSize(url) {
+        if (sizeCache.has(url)) return Promise.resolve(sizeCache.get(url));
+        return new Promise((resolve) => {
+            GM_xmlhttpRequest({
+                method: 'HEAD',
+                url,
+                timeout: 6000,
+                onload: r => {
+                    const m = /content-length:\s*(\d+)/i.exec(r.responseHeaders || '');
+                    const n = m ? parseInt(m[1], 10) : 0;
+                    if (r.status >= 200 && r.status < 300 && n > 0) {
+                        sizeCache.set(url, n);
+                        resolve(n);
+                    } else resolve(0);
+                },
+                onerror: () => resolve(0),
+                ontimeout: () => resolve(0)
+            });
+        });
+    }
+
+    /** 按候选顺序探测，返回第一个可用档的字节数 */
+    async function probeBestSize(src) {
+        for (const url of buildCandidates(src)) {
+            const n = await headSize(url);
+            if (n > 0) return n;
+        }
+        return 0;
+    }
+
     /** 依次尝试候选，返回第一个有效的图片 Blob 和它的尺寸 */
     async function fetchBestImage(src, onProgress) {
         const candidates = buildCandidates(src);
@@ -291,8 +323,15 @@
     function openMenu(x, y, img) {
         currentImg = img;
         const src = img.currentSrc || img.src;
-        // 预估：显示当前显示尺寸 + 可请求的最高档
-        infoEl.textContent = `预览 ${img.naturalWidth}×${img.naturalHeight} · 保存原图`;
+        // 先显示页面预览尺寸，真实原图大小由 HEAD 补齐
+        const preview = `预览 ${img.naturalWidth}×${img.naturalHeight}`;
+        infoEl.textContent = `${preview} · 保存原图`;
+
+        // 后台探测将要下载的字节数：只发 HEAD，不下载图片本身
+        probeBestSize(src).then(n => {
+            if (!n || currentImg !== img || menu.style.display === 'none') return;
+            infoEl.textContent = `${preview} · 原图 ${humanSize(n)}`;
+        });
 
         menu.style.display = 'block';
         // 先显示再加宽度量位置，避免溢出
