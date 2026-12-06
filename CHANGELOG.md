@@ -5,11 +5,17 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+### Added
+- Show a persistent progress toast with percentage and transferred/total bytes while downloading, plus a dedicated hint during PNG conversion.
+
 ### Changed
 - Show a plain `正在获取原图…` progress toast and explain only when a lower image tier is attempted, replacing the internal `(1/4)` counters.
 - Rename the userscript from `X/Twitter 图片保存为 PNG` to `X/Twitter 原图下载` so the title reflects the recommended action; PNG conversion remains an optional action.
 - Replace the menu hint's internal `name=orig` wording with `预览 <W>×<H> · 保存原图` and append the original file size reported by a `HEAD` probe.
 - Skip the `name=orig` hint for avatar and card images, which are served without an `orig` variant.
+
+### Fixed
+- Ignore a repeated download request for the same image while one is already running, preventing duplicate saved copies.
 
 ## [2.0] - 2026-12-06
 
