@@ -17,6 +17,7 @@
     // ============ 配置 ============
     const CFG = {
         // 尺寸候选，按优先级从大到小。orig 是真原图，后面是兜底
+        // 实测：orig 返回原字节；4096x4096 是边界框，常规图与 orig 等价；large 为 2048 宽；不带 name 时默认 1200
         SIZE_CANDIDATES: ['orig', '4096x4096', 'large'],
         // 右键时按住 Shift 保留浏览器原生菜单
         NATIVE_MENU_ON_SHIFT: true,
