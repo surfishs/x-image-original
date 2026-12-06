@@ -5,6 +5,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+## [2.2] - 2026-12-06
+
 ### Added
 - Download every image of a tweet from the context menu, either as individual files or as a single ZIP archive, with the media list resolved through the public tweet endpoint and a DOM fallback.
 
@@ -40,6 +42,7 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 ### Fixed
 - Stop forcing `format=png` and dropping `name`, which capped saved images at 1200px wide.
 
-[Unreleased]: https://github.com/surfishs/x-image-original/compare/v2.1...HEAD
+[Unreleased]: https://github.com/surfishs/x-image-original/compare/v2.2...HEAD
+[2.2]: https://github.com/surfishs/x-image-original/compare/v2.1...v2.2
 [2.1]: https://github.com/surfishs/x-image-original/compare/v2.0...v2.1
 [2.0]: https://github.com/surfishs/x-image-original/commits/v2.0
