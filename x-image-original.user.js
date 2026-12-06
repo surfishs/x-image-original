@@ -93,11 +93,19 @@
     document.body.appendChild(toast);
 
     let toastTimer = null;
+    /** ms = 0 表示常驻，直到显式调用 hideToast() */
     function showToast(msg, ms = 2600) {
         toast.textContent = msg;
         toast.classList.add('xdl-show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.classList.remove('xdl-show'), ms);
+        toastTimer = null;
+        if (ms > 0) toastTimer = setTimeout(() => toast.classList.remove('xdl-show'), ms);
+    }
+
+    function hideToast() {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+        toast.classList.remove('xdl-show');
     }
 
     let currentImg = null;
@@ -152,13 +160,15 @@
     }
 
     // ============ 网络 ============
-    function gmGet(url) {
+    /** 下载整张图；onProgress(loaded, total) 用于进度提示，total 可能为 0（未知长度） */
+    function gmGet(url, onProgress) {
         return new Promise((resolve, reject) => {
             GM_xmlhttpRequest({
                 method: 'GET',
                 url,
                 responseType: 'blob',
                 timeout: 90000,
+                onprogress: r => onProgress && onProgress(r.loaded || 0, r.total || 0),
                 onload: r => {
                     if (r.status >= 200 && r.status < 300 && r.response) resolve(r.response);
                     else reject(new Error(`HTTP ${r.status}`));
@@ -202,16 +212,16 @@
     }
 
     /** 依次尝试候选，返回第一个有效的图片 Blob 和它的尺寸 */
-    async function fetchBestImage(src, onProgress) {
+    async function fetchBestImage(src, onStatus, onBytes) {
         const candidates = buildCandidates(src);
         const errors = [];
 
         for (let i = 0; i < candidates.length; i++) {
             const { url, tag } = candidates[i];
-            if (i === 0) onProgress && onProgress('正在获取原图…');
-            else onProgress && onProgress(`原图不可用，改试${tag}…`);
+            if (i === 0) onStatus && onStatus('正在获取原图…');
+            else onStatus && onStatus(`原图不可用，改试${tag}…`);
             try {
-                const blob = await gmGet(url);
+                const blob = await gmGet(url, onBytes);
                 if (!blob || blob.size < 512) throw new Error(`太小 ${blob && blob.size}`);
                 if (blob.type && !/^image\//.test(blob.type)) throw new Error(`不是图片 ${blob.type}`);
 
@@ -266,7 +276,8 @@
 
     function humanSize(bytes) {
         if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(2) + ' MB';
-        return Math.round(bytes / 1024) + ' KB';
+        if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+        return bytes + ' B';
     }
 
     function saveBlob(blob, filename) {
@@ -341,6 +352,61 @@
     window.addEventListener('resize', closeMenu);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 
+    // 同一张图同时只允许一个下载，避免重复点击存出多份
+    const downloading = new Set();
+
+    async function runDownload(img, asPng) {
+        const src = img.currentSrc || img.src;
+        if (downloading.has(src)) {
+            showToast('这张图正在下载中，请稍候…', 2400);
+            return;
+        }
+        downloading.add(src);
+
+        // 进度文字最多每 120ms 刷新一次，避免高频重排
+        let lastPaint = 0;
+        const paint = text => showToast(text, 0);
+        const onBytes = (loaded, total) => {
+            const now = Date.now();
+            if (now - lastPaint < 120) return;
+            lastPaint = now;
+            if (total > 0) {
+                const pct = Math.min(99, Math.floor(loaded / total * 100));
+                paint(`正在下载 ${pct}% · ${humanSize(loaded)} / ${humanSize(total)}`);
+            } else {
+                paint(`正在下载 · ${humanSize(loaded)}`);
+            }
+        };
+
+        try {
+            paint('正在获取原图…');
+            const best = await fetchBestImage(src, paint, onBytes);
+
+            let blob = best.blob;
+            let ext = extFrom(blob, best.url);
+
+            if (asPng) {
+                paint('正在转换为 PNG…');
+                blob = await toPngBlob(best.bmp);
+                ext = 'png';
+            }
+
+            const filename = `${sanitizeId(best.url)}_${best.width}x${best.height}.${ext}`;
+            saveBlob(blob, filename);
+
+            showToast(`已保存 ${best.width}×${best.height} ${ext.toUpperCase()} · ${humanSize(blob.size)}`, 6000);
+
+            if (best.width < 1000) {
+                console.warn('[XDL] 取到的原图宽度偏小，可能这条推文的原图已经被 X 限制。', best.url);
+            }
+        } catch (err) {
+            console.error('[XDL]', err);
+            showToast('原图下载失败：' + String(err.message).split('\n')[0], 6000);
+        } finally {
+            downloading.delete(src);
+        }
+    }
+
     menu.addEventListener('click', async e => {
         const item = e.target.closest('.xdl-item');
         if (!item || !currentImg) return;
@@ -365,32 +431,7 @@
             return;
         }
 
-        const asPng = act === 'png';
-        showToast('正在获取原图…', 60000);
-
-        try {
-            const best = await fetchBestImage(src, msg => showToast(msg, 60000));
-
-            let blob = best.blob;
-            let ext = extFrom(blob, best.url);
-
-            if (asPng) {
-                blob = await toPngBlob(best.bmp);
-                ext = 'png';
-            }
-
-            const filename = `${sanitizeId(best.url)}_${best.width}x${best.height}.${ext}`;
-            saveBlob(blob, filename);
-
-            showToast(`已保存 ${best.width}×${best.height} ${ext.toUpperCase()} · ${humanSize(blob.size)}`);
-
-            if (best.width < 1000 && imgRef) {
-                console.warn('[XDL] 取到的原图宽度偏小，可能这条推文的原图已经被 X 限制。', best.url);
-            }
-        } catch (err) {
-            console.error('[XDL]', err);
-            showToast('原图下载失败：' + String(err.message).split('\n')[0], 5000);
-        }
+        runDownload(imgRef, act === 'png');
     });
 
     log('已注入 v2.1');
