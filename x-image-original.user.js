@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X/Twitter 图片保存为 PNG
 // @namespace    https://tampermonkey.net/
-// @version      2.0
+// @version      2.1
 // @description  右键下载 X/Twitter 图片的真正原图：自动取 name=orig 保持原始格式与最大分辨率，可选本地无损转 PNG
 // @match        https://twitter.com/*
 // @match        https://x.com/*
@@ -292,7 +292,7 @@
         currentImg = img;
         const src = img.currentSrc || img.src;
         // 预估：显示当前显示尺寸 + 可请求的最高档
-        infoEl.textContent = `页面预览 ${img.naturalWidth}×${img.naturalHeight} · 将请求 name=orig`;
+        infoEl.textContent = `预览 ${img.naturalWidth}×${img.naturalHeight} · 保存原图`;
 
         menu.style.display = 'block';
         // 先显示再加宽度量位置，避免溢出
@@ -373,5 +373,5 @@
         }
     });
 
-    log('已注入 v2.0');
+    log('已注入 v2.1');
 })();
