@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         X/Twitter 原图下载
 // @namespace    https://tampermonkey.net/
-// @version      2.1
+// @version      2.2
 // @author       Surfish
 // @description  右键下载 X/Twitter 图片的真正原图：自动取 name=orig 保持原始格式与最大分辨率，可选本地无损转 PNG
 // @match        https://twitter.com/*
 // @match        https://x.com/*
 // @grant        GM_xmlhttpRequest
 // @connect      pbs.twimg.com
+// @connect      cdn.syndication.twimg.com
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -80,6 +81,12 @@
         <div class="xdl-item" data-act="png">
             <span class="xdl-ico">⬇</span><span>下载原图并转 PNG</span>
         </div>
+        <div class="xdl-item" data-act="all" id="xdl-all" style="display:none">
+            <span class="xdl-ico">☰</span><span id="xdl-all-text">下载全部图片</span>
+        </div>
+        <div class="xdl-item" data-act="zip" id="xdl-zip" style="display:none">
+            <span class="xdl-ico">📦</span><span id="xdl-zip-text">打包下载全部图片（ZIP）</span>
+        </div>
         <div class="xdl-sep"></div>
         <div class="xdl-item" data-act="copy">
             <span class="xdl-ico">🔗</span><span>复制原图直链</span>
@@ -88,6 +95,10 @@
     document.body.appendChild(menu);
 
     const infoEl = menu.querySelector('#xdl-info');
+    const allItem = menu.querySelector('#xdl-all');
+    const zipItem = menu.querySelector('#xdl-zip');
+    const allText = menu.querySelector('#xdl-all-text');
+    const zipText = menu.querySelector('#xdl-zip-text');
 
     const toast = document.createElement('div');
     toast.id = 'xdl-toast';
@@ -337,6 +348,47 @@
         return parts.join('_').replace(/[^\w.-]+/g, '_') + '.' + ext;
     }
 
+    /** 取整条推文的图片清单（公开接口，无需登录）；失败时由调用方用 DOM 兜底 */
+    function fetchTweetMedia(tweetId) {
+        if (mediaCache.has(tweetId)) return Promise.resolve(mediaCache.get(tweetId));
+        return new Promise((resolve, reject) => {
+            const token = ((Number(tweetId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&lang=en&token=${token}`,
+                timeout: 15000,
+                onload: r => {
+                    if (r.status < 200 || r.status >= 300) return reject(new Error(`HTTP ${r.status}`));
+                    try {
+                        const j = JSON.parse(r.responseText || '{}');
+                        const list = (j.mediaDetails || [])
+                            .filter(m => m.type === 'photo' && m.media_url_https)
+                            .map((m, i) => ({ url: m.media_url_https, index: i + 1 }));
+                        if (!list.length) return reject(new Error('没有图片'));
+                        mediaCache.set(tweetId, list);
+                        resolve(list);
+                    } catch (_) { reject(new Error('解析失败')); }
+                },
+                onerror: () => reject(new Error('network error')),
+                ontimeout: () => reject(new Error('timeout'))
+            });
+        });
+    }
+
+    /** 页面 DOM 里的媒体图，作为接口失败时的兜底 */
+    function domMediaList(img) {
+        try {
+            const art = img.closest && img.closest('article');
+            if (!art || !art.querySelectorAll) return [];
+            const ids = [];
+            for (const im of art.querySelectorAll('img[src*="pbs.twimg.com/media"]')) {
+                const mid = mediaIdOf(im.currentSrc || im.src || '');
+                if (mid && !ids.includes(mid)) ids.push(mid);
+            }
+            return ids.map((id, i) => ({ url: `https://pbs.twimg.com/media/${id}?format=jpg&name=orig`, index: i + 1 }));
+        } catch (_) { return []; }
+    }
+
     function extFrom(blob, src) {
         const map = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' };
         if (blob.type && map[blob.type]) return map[blob.type];
@@ -376,10 +428,110 @@
         return out;
     }
 
+    // 只存储不压缩：JPEG/PNG 本身已压缩，deflate 几乎没有收益
+    const crcTable = (() => {
+        const t = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+            let c = i;
+            for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            t[i] = c >>> 0;
+        }
+        return t;
+    })();
+
+    function crc32(bytes) {
+        let c = -1;
+        for (let i = 0; i < bytes.length; i++) c = (c >>> 8) ^ crcTable[(c ^ bytes[i]) & 0xFF];
+        return (c ^ -1) >>> 0;
+    }
+
+    function dosDateTime(d) {
+        return {
+            time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+            date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()
+        };
+    }
+
+    /** 把多张图打成一个 ZIP（store 方式），避免浏览器拦连续下载 */
+    async function makeZip(files) {
+        const enc = new TextEncoder();
+        const { time, date } = dosDateTime(new Date());
+        const parts = [];
+        const central = [];
+        let offset = 0;
+
+        for (const f of files) {
+            const nameBytes = enc.encode(f.name);
+            const data = new Uint8Array(await f.blob.arrayBuffer());
+            const crc = crc32(data);
+
+            const local = new Uint8Array(30 + nameBytes.length);
+            const lv = new DataView(local.buffer);
+            lv.setUint32(0, 0x04034B50, true);
+            lv.setUint16(4, 20, true);
+            lv.setUint16(6, 0x0800, true);  // 文件名用 UTF-8
+            lv.setUint16(8, 0, true);       // store
+            lv.setUint16(10, time, true);
+            lv.setUint16(12, date, true);
+            lv.setUint32(14, crc, true);
+            lv.setUint32(18, data.length, true);
+            lv.setUint32(22, data.length, true);
+            lv.setUint16(26, nameBytes.length, true);
+            lv.setUint16(28, 0, true);
+            local.set(nameBytes, 30);
+            parts.push(local, data);
+
+            const cd = new Uint8Array(46 + nameBytes.length);
+            const cv = new DataView(cd.buffer);
+            cv.setUint32(0, 0x02014B50, true);
+            cv.setUint16(4, 20, true);
+            cv.setUint16(6, 20, true);
+            cv.setUint16(8, 0x0800, true);
+            cv.setUint16(10, 0, true);
+            cv.setUint16(12, time, true);
+            cv.setUint16(14, date, true);
+            cv.setUint32(16, crc, true);
+            cv.setUint32(20, data.length, true);
+            cv.setUint32(24, data.length, true);
+            cv.setUint16(28, nameBytes.length, true);
+            cv.setUint32(42, offset, true);
+            cd.set(nameBytes, 46);
+            central.push(cd);
+
+            offset += local.length + data.length;
+        }
+
+        let cdSize = 0;
+        for (const c of central) cdSize += c.length;
+
+        const eocd = new Uint8Array(22);
+        const ev = new DataView(eocd.buffer);
+        ev.setUint32(0, 0x06054B50, true);
+        ev.setUint16(8, files.length, true);
+        ev.setUint16(10, files.length, true);
+        ev.setUint32(12, cdSize, true);
+        ev.setUint32(16, offset, true);
+
+        return new Blob([...parts, ...central, eocd], { type: 'application/zip' });
+    }
+
     // ============ 交互 ============
     function closeMenu() {
         menu.style.display = 'none';
         currentImg = null;
+    }
+
+    /** 控制「下载全部」两行的显示与数量文案 */
+    function setBatchItems(n) {
+        const show = n > 1;
+        if (allItem) {
+            allItem.style.display = show ? 'flex' : 'none';
+            if (allText) allText.textContent = `下载全部 ${n} 张（逐张保存）`;
+        }
+        if (zipItem) {
+            zipItem.style.display = show ? 'flex' : 'none';
+            if (zipText) zipText.textContent = `打包下载全部 ${n} 张（ZIP）`;
+        }
     }
 
     function openMenu(x, y, img) {
@@ -389,6 +541,23 @@
         // 先显示页面预览尺寸，真实原图大小由 HEAD 补齐
         const preview = `预览 ${img.naturalWidth}×${img.naturalHeight}`;
         infoEl.textContent = `${preview} · 保存原图`;
+
+        // 批量下载入口：先用 DOM 能看到的数量占位，再由接口补全
+        setBatchItems(0);
+        mediaList.delete(img);
+        const ctx = imgCtx.get(img);
+        const domList = domMediaList(img);
+        if (domList.length > 1) {
+            mediaList.set(img, domList);
+            setBatchItems(domList.length);
+        }
+        if (ctx && ctx.id) {
+            fetchTweetMedia(ctx.id).then(list => {
+                if (currentImg !== img || menu.style.display === 'none') return;
+                mediaList.set(img, list);
+                setBatchItems(list.length);
+            }).catch(() => { /* DOM 列表已在上方兜底 */ });
+        }
 
         // 后台探测将要下载的字节数：只发 HEAD，不下载图片本身
         probeBestSize(src).then(n => {
@@ -427,6 +596,11 @@
     const downloading = new Set();
     // 右键时的推文信息缓存，供下载完成时拼文件名
     const imgCtx = new WeakMap();
+    // 当前图片所属推文的完整图片列表（接口或 DOM 提供）
+    const mediaList = new WeakMap();
+    // 按推文 ID 缓存媒体列表，避免反复请求
+    const mediaCache = new Map();
+    let batchBusy = false;
 
     async function runDownload(img, asPng) {
         const src = img.currentSrc || img.src;
@@ -480,6 +654,66 @@
         }
     }
 
+    /** 下载整条推文的图片：逐张保存，或打包成一个 ZIP */
+    async function runBatch(img, asZip) {
+        if (batchBusy) { showToast('批量下载进行中，请稍候…', 2400); return; }
+        const ctx = imgCtx.get(img) || {};
+        let list = mediaList.get(img);
+        if (!list || !list.length) {
+            list = ctx.id
+                ? await fetchTweetMedia(ctx.id).catch(() => domMediaList(img))
+                : domMediaList(img);
+        }
+        if (!list || !list.length) { showToast('没有找到这条推文的图片', 4000); return; }
+
+        batchBusy = true;
+        const packed = [];
+        let ok = 0;
+        let fail = 0;
+
+        try {
+            for (let i = 0; i < list.length; i++) {
+                const item = list[i];
+                const idx = item.index || i + 1;
+                const at = `（${i + 1}/${list.length}）`;
+                showToast(`正在下载第 ${i + 1}/${list.length} 张…`, 0);
+                try {
+                    const best = await fetchBestImage(
+                        item.url,
+                        t => showToast(t + at, 0),
+                        (loaded, total) => {
+                            const pct = total > 0 ? Math.min(99, Math.floor((loaded / total) * 100)) : -1;
+                            showToast(pct >= 0
+                                ? `下载中 ${i + 1}/${list.length} · ${pct}% · ${humanSize(loaded)} / ${humanSize(total)}`
+                                : `下载中 ${i + 1}/${list.length} · ${humanSize(loaded)}`, 0);
+                        }
+                    );
+                    const ext = extFrom(best.blob, best.url);
+                    const name = composeFilename(sanitizeId(best.url), { ...ctx, index: String(idx) }, best.width, best.height, ext);
+                    if (asZip) packed.push({ name, blob: best.blob });
+                    else saveBlob(best.blob, name);
+                    ok++;
+                } catch (err) {
+                    console.error('[XDL] 批量下载失败', item.url, err);
+                    fail++;
+                }
+            }
+
+            if (asZip) {
+                if (!packed.length) { showToast('全部下载失败，未生成压缩包', 5000); return; }
+                showToast(`正在打包 ${packed.length} 张…`, 0);
+                const zipBlob = await makeZip(packed);
+                const stem = [ctx.handle, ctx.date, ctx.id].filter(Boolean).join('_') || 'twitter_images';
+                saveBlob(zipBlob, `${stem}.zip`);
+                showToast(`已打包 ${packed.length} 张${fail ? `，${fail} 张失败` : ''} · ${humanSize(zipBlob.size)}`, 6000);
+            } else {
+                showToast(fail ? `已保存 ${ok} 张，${fail} 张失败` : `已保存全部 ${ok} 张`, 6000);
+            }
+        } finally {
+            batchBusy = false;
+        }
+    }
+
     menu.addEventListener('click', async e => {
         const item = e.target.closest('.xdl-item');
         if (!item || !currentImg) return;
@@ -504,8 +738,11 @@
             return;
         }
 
+        if (act === 'all') { runBatch(imgRef, false); return; }
+        if (act === 'zip') { runBatch(imgRef, true); return; }
+
         runDownload(imgRef, act === 'png');
     });
 
-    log('已注入 v2.1');
+    log('已注入 v2.2');
 })();
