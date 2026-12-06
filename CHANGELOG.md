@@ -9,6 +9,7 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 - Show a persistent progress toast with percentage and transferred/total bytes while downloading, plus a dedicated hint during PNG conversion.
 
 ### Changed
+- Name saved files after the tweet as `<handle>_<YYYY-MM-DD>_<tweet ID>_<index>_<W>x<H>.<ext>`, falling back to `<media ID>_<W>x<H>` when tweet details cannot be read.
 - Set the `@author` metadata to `Surfish`.
 - Show a plain `正在获取原图…` progress toast and explain only when a lower image tier is attempted, replacing the internal `(1/4)` counters.
 - Rename the userscript from `X/Twitter 图片保存为 PNG` to `X/Twitter 原图下载` so the title reflects the recommended action; PNG conversion remains an optional action.
