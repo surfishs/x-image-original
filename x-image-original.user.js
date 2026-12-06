@@ -11,31 +11,6 @@
 // @noframes
 // ==/UserScript==
 
-/*
- * 修复说明（v1.0 -> v2.0）
- * ------------------------------------------------------------------
- * v1.0 的两个致命操作：
- *   parsed.searchParams.set('format', 'png');   // 强制 CDN 转 PNG
- *   parsed.searchParams.delete('name');         // 删掉尺寸参数 <-- 主因
- *
- * 因为删掉了 name，CDN 回落到默认档（1200 宽）；再叠加 format=png，
- * 等于「先把原图缩到 1200，再转成 PNG」。canvas 一重编码，体积更大但
- * 像素一点没多 —— 这就是文件名写着 4096、实际只有 1200x750 的原因。
- *
- * 实测 pbs.twimg.com 的行为（GZnjwDfbIAAXC1Q 为例）：
- *   ?format=png                  -> 1200x750    （默认档，脚本原来拿到的）
- *   ?format=png&name=orig        -> 404         （X 不支持 PNG + orig）
- *   ?name=orig        （无后缀）  -> 404         （路径必须有 .jpg 或带 format）
- *   ?format=jpg&name=orig        -> 4096x2559   （真正的原图）
- *   ?name=orig        （.jpg ）   -> 4096x2559   （同上，字节完全一致）
- *   ?name=large                  -> 2048x1280
- *
- * 正确姿势：只把 name 换成 orig，保留 format 与其余参数，直接保存 CDN
- * 返回的原始字节，不要在浏览器里 canvas 重编码（重编码只会变大/掉质量）。
- * 想要 PNG 就在本地对「原图字节」做无损转换，而不是让 CDN 先缩再转。
- * ------------------------------------------------------------------
- */
-
 (function () {
     'use strict';
 
@@ -141,13 +116,7 @@
         return img;
     }
 
-    /**
-     * 构造候选直链。
-     * 关键：只把 name 换成 orig，不要动 format。
-     *  - format=png 是错的：X 会把图缩到 1200 再转 PNG（v1.0 的元凶）
-     *  - 删掉 format 也不安全：路径里没有 .jpg 后缀时，?name=orig 会 404
-     *  - format 参数本身反映的是服务端存储的格式，保留它才对
-     */
+    /** 构造候选直链：只替换 name，保留 format 等其余参数（改错会让 CDN 先缩图或直接 404） */
     function buildCandidates(src) {
         // 头像/卡片图这类路径改 name 只会 404，直接用原地址
         if (CFG.NO_ORIG_PATHS.some(p => src.includes(p))) return [src];
