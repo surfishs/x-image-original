@@ -5,6 +5,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+### Added
+- Download every image of a tweet from the context menu, either as individual files or as a single ZIP archive, with the media list resolved through the public tweet endpoint and a DOM fallback.
+
 ## [2.1] - 2026-12-06
 
 ### Added
