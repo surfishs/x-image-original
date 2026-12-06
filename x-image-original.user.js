@@ -2,6 +2,7 @@
 // @name         X/Twitter 原图下载
 // @namespace    https://tampermonkey.net/
 // @version      2.1
+// @author       Surfish
 // @description  右键下载 X/Twitter 图片的真正原图：自动取 name=orig 保持原始格式与最大分辨率，可选本地无损转 PNG
 // @match        https://twitter.com/*
 // @match        https://x.com/*
