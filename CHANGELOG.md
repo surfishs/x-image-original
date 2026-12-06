@@ -5,6 +5,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+## [2.1] - 2026-12-06
+
 ### Added
 - Show a persistent progress toast with percentage and transferred/total bytes while downloading, plus a dedicated hint during PNG conversion.
 
@@ -35,5 +37,6 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 ### Fixed
 - Stop forcing `format=png` and dropping `name`, which capped saved images at 1200px wide.
 
-[Unreleased]: https://github.com/surfishs/x-image-original/compare/v2.0...HEAD
+[Unreleased]: https://github.com/surfishs/x-image-original/compare/v2.1...HEAD
+[2.1]: https://github.com/surfishs/x-image-original/compare/v2.0...v2.1
 [2.0]: https://github.com/surfishs/x-image-original/commits/v2.0
