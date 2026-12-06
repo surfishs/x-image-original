@@ -268,6 +268,75 @@
         } catch (_) { return 'twitter-image'; }
     }
 
+    // ============ 推文信息 ============
+    /** 从 pbs.twimg.com/media/<id> 里取媒体 ID */
+    function mediaIdOf(src) {
+        const m = /\/media\/([^/?#.]+)/.exec(src || '');
+        return m ? m[1] : '';
+    }
+
+    function localDate(v) {
+        const d = new Date(v);
+        if (isNaN(d)) return '';
+        const p = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    }
+
+    /** 推文 ID 的高 41 位是发布毫秒；取不到 <time> 时用它兜底 */
+    function dateFromTweetId(id) {
+        try {
+            return localDate(Number((BigInt(id) >> 22n) + 1288834974657n));
+        } catch (_) { return ''; }
+    }
+
+    /** 收集图片所属推文的作者、推文 ID、发布时间与图片序号 */
+    function tweetContext(img) {
+        const art = img.closest && img.closest('article');
+        if (!art) return null;
+
+        let href = '';
+        const statusLink = art.querySelector('a[href*="/status/"]');
+        if (statusLink) href = statusLink.getAttribute('href') || '';
+        const sm = /\/status\/(\d+)/.exec(href);
+        const id = sm ? sm[1] : '';
+
+        let handle = '';
+        const userLink = art.querySelector('[data-testid="User-Name"] a[href^="/"]') || statusLink;
+        if (userLink) {
+            const first = (userLink.getAttribute('href') || '').split('/').filter(Boolean)[0];
+            if (first && first !== 'i') handle = first;
+        }
+
+        const timeEl = art.querySelector('time[datetime]');
+        const date = (timeEl && localDate(timeEl.getAttribute('datetime'))) || dateFromTweetId(id);
+
+        let index = '';
+        const ids = [];
+        for (const im of art.querySelectorAll('img[src*="pbs.twimg.com/media"]')) {
+            const mid = mediaIdOf(im.currentSrc || im.src || '');
+            if (mid && !ids.includes(mid)) ids.push(mid);
+        }
+        const self = mediaIdOf(img.currentSrc || img.src || '');
+        if (self && ids.includes(self)) index = String(ids.indexOf(self) + 1);
+
+        if (!handle && !id && !date) return null;
+        return { handle, id, date, index };
+    }
+
+    /** 文件名：作者_日期_推文ID_序号_宽x高.扩展名；信息缺失时退回媒体 ID */
+    function composeFilename(mediaId, ctx, width, height, ext) {
+        const parts = [];
+        if (ctx) {
+            if (ctx.handle) parts.push(ctx.handle);
+            if (ctx.date) parts.push(ctx.date);
+            if (ctx.id) parts.push(ctx.id);
+            if (ctx.index) parts.push(ctx.index);
+        }
+        if (!parts.length) parts.push(mediaId || 'twitter-image');
+        parts.push(`${width}x${height}`);
+        return parts.join('_').replace(/[^\w.-]+/g, '_') + '.' + ext;
+    }
+
     function extFrom(blob, src) {
         const map = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' };
         if (blob.type && map[blob.type]) return map[blob.type];
@@ -315,6 +384,7 @@
 
     function openMenu(x, y, img) {
         currentImg = img;
+        try { imgCtx.set(img, tweetContext(img)); } catch (_) { imgCtx.set(img, null); }
         const src = img.currentSrc || img.src;
         // 先显示页面预览尺寸，真实原图大小由 HEAD 补齐
         const preview = `预览 ${img.naturalWidth}×${img.naturalHeight}`;
@@ -355,6 +425,8 @@
 
     // 同一张图同时只允许一个下载，避免重复点击存出多份
     const downloading = new Set();
+    // 右键时的推文信息缓存，供下载完成时拼文件名
+    const imgCtx = new WeakMap();
 
     async function runDownload(img, asPng) {
         const src = img.currentSrc || img.src;
@@ -392,7 +464,7 @@
                 ext = 'png';
             }
 
-            const filename = `${sanitizeId(best.url)}_${best.width}x${best.height}.${ext}`;
+            const filename = composeFilename(sanitizeId(best.url), imgCtx.get(img), best.width, best.height, ext);
             saveBlob(blob, filename);
 
             showToast(`已保存 ${best.width}×${best.height} ${ext.toUpperCase()} · ${humanSize(blob.size)}`, 6000);
