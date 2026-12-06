@@ -6,6 +6,7 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 ## [Unreleased]
 
 ### Changed
+- Rename the userscript from `X/Twitter 图片保存为 PNG` to `X/Twitter 原图下载` so the title reflects the recommended action; PNG conversion remains an optional action.
 - Replace the menu hint's internal `name=orig` wording with `预览 <W>×<H> · 保存原图` and append the original file size reported by a `HEAD` probe.
 - Skip the `name=orig` hint for avatar and card images, which are served without an `orig` variant.
 
