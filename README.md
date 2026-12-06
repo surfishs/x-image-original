@@ -1,4 +1,4 @@
-# X/Twitter 图片保存为 PNG
+# X/Twitter 原图下载
 
 在 X（Twitter）上右键推文图片，直接保存 **CDN 上的真正原图**（`name=orig`，实测可达 4096px 级），需要时再在本地无损转成 PNG。
 
@@ -33,7 +33,7 @@
 
 安装页应显示：
 
-- 名称：`X/Twitter 图片保存为 PNG`
+- 名称：`X/Twitter 原图下载`
 - 版本：`2.1`
 - 匹配站点：`https://x.com/*`、`https://twitter.com/*`
 - 权限：`GM_xmlhttpRequest`，仅可连接 `pbs.twimg.com`
